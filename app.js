@@ -1,10 +1,15 @@
-/* ============ 归物本 H5（彩色图标版） ============ */
+/* ============ 归物本 H5（原版图片图标版） ============ */
 const STORE_KEY = 'guiwuben_items_v1';
 const PREF_KEY = 'guiwuben_pref_v1';
-const FALLBACK_EMOJI = '📦';
+const ICON_PATH = 'assets/icons/';
 
-// 分类 / 图标来自 icons.js（ICON_CATS：items 为 [名称, emoji, 文件名]）
-const CATS = ICON_CATS.map(c => ({ id: c.id, name: c.name }));
+// 分类（图标数据来自 assets/icons-data.js 的 window.ICON_DATA）
+const CAT_ORDER = ['digital','clothing','life','beauty','appliance','music','baby','pet'];
+const CAT_NAME = {
+  digital:'数码', clothing:'服饰', life:'生活', beauty:'美妆',
+  appliance:'家电', music:'乐器', baby:'母婴', pet:'宠物',
+};
+const CATS = CAT_ORDER.map(id => ({ id, name: CAT_NAME[id] }));
 const SORTS = [
   { id: 'date_desc', name: '最近购买优先' },
   { id: 'date_asc',  name: '最早购买优先' },
@@ -14,53 +19,43 @@ const SORTS = [
   { id: 'daily_desc',name: '日均成本高到低' },
 ];
 
-// emoji -> 文件名；中文名 -> emoji（用于旧数据精确迁移）
-const EMOJI_FILE = {};
-const NAME_EMOJI = {};
-ICON_CATS.forEach(c => c.items.forEach(([n, e, f]) => {
-  EMOJI_FILE[e] = f;
-  NAME_EMOJI[n] = e;
-}));
+const byId = {};
+ICON_DATA.forEach(d => { byId[d.id] = d; });
+const nameToId = {};
+ICON_DATA.forEach(d => { if (!(d.name in nameToId)) nameToId[d.name] = d.id; });
+const DEFAULT_ID = 6;   // 手机
+const EMPTY_ID = 304;   // 日用品
 
 let items = loadItems();
-let pref = loadPref();          // {filter, sort, hideMoney}
+let pref = loadPref();
 let editingId = null;
 let formCat = 'digital';
-let formIcon = '📱';
+let formIcon = DEFAULT_ID;
 let pickerCat = 'all';
 let pickerQuery = '';
 
 /* ---------- 图标工具 ---------- */
-function emojiToFile(e) {
-  return [...e].filter(ch => ch.codePointAt(0) !== 0xFE0F)
-    .map(ch => ch.codePointAt(0).toString(16)).join('-');
-}
-function fileOf(e) {
-  return EMOJI_FILE[e] || emojiToFile(e);
-}
-function emojiImg(e, cls) {
-  const f = fileOf(e || FALLBACK_EMOJI);
-  return `<img class="emoji-img ${cls || ''}" src="assets/emoji/${f}.svg"
+function pad3(n) { return String(n).padStart(3, '0'); }
+function iconImg(id, cls) {
+  const d = byId[id] || byId[DEFAULT_ID];
+  return `<img class="emoji-img ${cls || ''}" src="${ICON_PATH}icon_${pad3(d.id)}.png"
     alt="" loading="lazy" draggable="false" />`;
 }
+function mapCat(c) {
+  if (CAT_ORDER.includes(c)) return c;
+  if (c === 'instrument') return 'music';
+  return 'life';                       // furniture / other / 未知
+}
 function defaultIconOfCat(cat) {
-  const c = ICON_CATS.find(x => x.id === cat);
-  return c && c.items.length ? c.items[0][1] : FALLBACK_EMOJI;
+  const d = ICON_DATA.find(x => x.cat === cat);
+  return d ? d.id : DEFAULT_ID;
 }
-function normalizeCat(cat) {
-  if (ICON_CATS.some(c => c.id === cat)) return cat;
-  if (cat === 'furniture') return 'life';   // 旧版家具并入生活
-  return 'other';
-}
-function normalizeIcon(icon, cat, name) {
-  if (name && NAME_EMOJI[name]) return NAME_EMOJI[name];   // 旧数据按中文名精确匹配
-  if (icon && EMOJI_FILE[icon]) return icon;               // 新数据本身就是 emoji
+function resolveIcon(oldIcon, cat, name) {
+  if (typeof oldIcon === 'number' && byId[oldIcon]) return oldIcon;
+  if (name && nameToId[name] != null) return nameToId[name];   // 旧 emoji 数据按中文名迁移
   return defaultIconOfCat(cat);
 }
-function iconBelongsTo(emoji, catId) {
-  const c = ICON_CATS.find(x => x.id === catId);
-  return c ? c.items.some(([, e]) => e === emoji) : false;
-}
+function iconBelongs(id, catId) { const d = byId[id]; return d && d.cat === catId; }
 
 /* ---------- 存储 ---------- */
 function loadItems() {
@@ -69,11 +64,11 @@ function loadItems() {
     const arr = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(arr)) return [];
     return arr.map(i => {
-      const cat = normalizeCat(i.cat);
+      const cat = mapCat(i.cat);
       return {
         id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
         name: i.name, price: Number(i.price) || 0, date: i.date,
-        cat, icon: normalizeIcon(i.icon, cat, i.name),
+        cat, icon: resolveIcon(i.icon, cat, i.name),
       };
     });
   } catch (e) { return []; }
@@ -97,7 +92,7 @@ function daysOwned(dateStr) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const bought = new Date(y, m - 1, d);
   const diff = Math.round((todayMidnight() - bought) / 86400000);
-  return Math.max(diff + 1, 1);   // 购买当天算 1 天
+  return Math.max(diff + 1, 1);
 }
 function dailyCost(item) { return item.price / daysOwned(item.date); }
 function fmtMoney(n) {
@@ -162,7 +157,7 @@ function itemCard(it) {
         <svg viewBox="0 0 24 24" class="mini-ico"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
       </button>
     </div>
-    <div class="item-ico">${emojiImg(it.icon)}</div>
+    <div class="item-ico">${iconImg(it.icon)}</div>
     <div class="item-main">
       <div class="item-name">${escapeHtml(it.name)}</div>
       <div class="item-meta">
@@ -198,7 +193,7 @@ function openEdit(id) {
     nameEl.value = ''; priceEl.value = '';
     const t = new Date();
     dateEl.value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
-    formCat = 'digital'; formIcon = '📱';
+    formCat = 'digital'; formIcon = DEFAULT_ID;
   }
   buildCatGrid(); updateTrigger();
   editModal.hidden = false;
@@ -214,14 +209,14 @@ function buildCatGrid() {
     b.textContent = c.name;
     b.onclick = () => {
       formCat = c.id;
-      if (!iconBelongsTo(formIcon, c.id)) formIcon = defaultIconOfCat(c.id);
+      if (!iconBelongs(formIcon, c.id)) formIcon = defaultIconOfCat(c.id);
       buildCatGrid(); updateTrigger();
     };
     g.appendChild(b);
   });
 }
 function updateTrigger() {
-  document.getElementById('ipt-ico').innerHTML = emojiImg(formIcon);
+  document.getElementById('ipt-ico').innerHTML = iconImg(formIcon);
 }
 
 /* ---------- 图标选择弹层 ---------- */
@@ -246,18 +241,14 @@ function renderIconTabs() {
     g.appendChild(b);
   });
 }
-// 扁平收集当前要展示的物品 {n,e,cat}
 function collectPickerRows() {
   const q = pickerQuery.trim();
-  const rows = [];
-  ICON_CATS.forEach(c => c.items.forEach(([n, e]) => {
-    if (q) {
-      if (n.includes(q)) rows.push({ n, e, cat: c.id });
-    } else if (pickerCat === 'all' || pickerCat === c.id) {
-      rows.push({ n, e, cat: c.id });
-    }
-  }));
-  return rows;
+  const out = [];
+  ICON_DATA.forEach(d => {
+    if (q ? d.name.includes(q) : (pickerCat === 'all' || d.cat === pickerCat))
+      out.push({ id: d.id, name: d.name, cat: d.cat });
+  });
+  return out;
 }
 function renderIconGrid() {
   const g = document.getElementById('icon-pick-grid');
@@ -265,16 +256,16 @@ function renderIconGrid() {
   const rows = collectPickerRows();
   g.innerHTML = '';
   noRes.hidden = rows.length !== 0;
-  rows.forEach(({ n, e, cat }) => {
+  rows.forEach(({ id, name, cat }) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'pick-cell' + (e === formIcon ? ' sel' : '');
-    b.innerHTML = `<span class="pick-ico">${emojiImg(e)}</span><span class="pick-name">${n}</span>`;
+    b.className = 'pick-cell' + (id === formIcon ? ' sel' : '');
+    b.innerHTML = `<span class="pick-ico">${iconImg(id)}</span><span class="pick-name">${name}</span>`;
     b.onclick = () => {
-      formIcon = e;
+      formIcon = id;
       formCat = cat;
       const nameEl = document.getElementById('f-name');
-      if (!nameEl.value.trim()) nameEl.value = n;   // 自动带出名称
+      if (!nameEl.value.trim()) nameEl.value = name;
       buildCatGrid(); updateTrigger();
       iconModal.hidden = true;
     };
@@ -373,11 +364,11 @@ function importData(file) {
       const valid = arr.filter(i => i && i.name && typeof Number(i.price) === 'number');
       confirmBox('恢复备份', `备份中有 ${valid.length} 件物品，将覆盖当前数据，确定导入？`, () => {
         items = valid.map(i => {
-          const cat = normalizeCat(i.cat);
+          const cat = mapCat(i.cat);
           return {
             id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
             name: i.name, price: Number(i.price), date: i.date,
-            cat, icon: normalizeIcon(i.icon, cat, i.name),
+            cat, icon: resolveIcon(i.icon, cat, i.name),
           };
         });
         saveItems(); render(); toast('导入成功');
@@ -456,10 +447,10 @@ document.querySelectorAll('.tab-item').forEach(btn => {
   m.addEventListener('click', e => { if (e.target === m) m.hidden = true; });
 });
 
-/* 空状态 / 我的头像注入彩色图标 */
-document.getElementById('empty-emoji').innerHTML = emojiImg(FALLBACK_EMOJI, 'empty-img');
+/* 空状态 / 我的头像注入图片图标 */
+document.getElementById('empty-emoji').innerHTML = iconImg(EMPTY_ID, 'empty-img');
 const meAvatar = document.getElementById('me-avatar');
-meAvatar.innerHTML = emojiImg('😊', 'avatar-img');
+meAvatar.innerHTML = iconImg(EMPTY_ID, 'avatar-img');
 meAvatar.classList.add('has-svg');
 
 render();
