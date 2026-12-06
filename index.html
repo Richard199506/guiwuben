@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#4a90d9" />
+<title>归物本 · 物品资产管理</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+
+  <!-- 顶部标题 -->
+  <header class="topbar">
+    <h1 id="page-title">归物本</h1>
+    <div class="topbar-right">
+      <button class="icon-btn" id="refresh-btn" title="刷新" aria-label="刷新">⟳</button>
+    </div>
+  </header>
+
+  <!-- 物品页 -->
+  <section class="view" id="view-items">
+    <!-- 汇总卡片 -->
+    <div class="summary-card">
+      <div class="summary-head">
+        <span class="count-line">共 <b id="total-count">0</b> 件物品
+          <span class="eye" id="toggle-visibility" title="切换金额显示">👁</span>
+        </span>
+        <span class="summary-actions">
+          <button class="pill-btn" id="filter-btn">筛选</button>
+          <button class="pill-btn" id="sort-btn">排序</button>
+        </span>
+      </div>
+      <div class="summary-body">
+        <div class="summary-col">
+          <div class="summary-label">总资产</div>
+          <div class="summary-value" id="total-assets">¥0.00</div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-col">
+          <div class="summary-label">日均成本 <span class="mini-refresh" id="recalc-hint">⟳</span></div>
+          <div class="summary-value" id="total-daily">¥0.00/天</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 物品列表 -->
+    <div class="item-list" id="item-list"></div>
+    <div class="empty-state" id="empty-state" hidden>
+      <div class="empty-emoji">📦</div>
+      <p>还没有记录任何物品</p>
+      <p class="empty-sub">点下方 + 号添加第一件吧</p>
+    </div>
+  </section>
+
+  <!-- 我的页 -->
+  <section class="view" id="view-me" hidden>
+    <div class="me-card">
+      <div class="me-avatar">🙂</div>
+      <div class="me-info">
+        <div class="me-name">归物本用户</div>
+        <div class="me-desc">好好记账，物有所值</div>
+      </div>
+    </div>
+
+    <div class="me-stats">
+      <div class="me-stat"><b id="me-count">0</b><span>物品数</span></div>
+      <div class="me-stat"><b id="me-assets">¥0</b><span>总资产</span></div>
+      <div class="me-stat"><b id="me-daily">¥0</b><span>日均/天</span></div>
+    </div>
+
+    <div class="me-group">
+      <h3>数据管理</h3>
+      <button class="me-row" id="export-btn"><span>⬇ 导出数据</span><i>›</i></button>
+      <button class="me-row" id="import-btn"><span>⬆ 恢复备份</span><i>›</i></button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden />
+      <button class="me-row danger" id="clear-btn"><span>🗑 清空所有物品</span><i>›</i></button>
+    </div>
+
+    <div class="me-group">
+      <h3>关于</h3>
+      <div class="me-row static-row"><span>归物本 H5 版</span><i>v1.0</i></div>
+      <div class="me-tip">数据保存在本设备浏览器中，清除浏览器数据会丢失，建议定期导出备份。</div>
+    </div>
+  </section>
+
+  <!-- 底部导航 -->
+  <nav class="tabbar">
+    <button class="tab-item active" data-tab="items">
+      <span class="tab-ico">🏠</span><span class="tab-label">物品</span>
+    </button>
+    <button class="tab-add" id="add-fab" title="添加物品">＋</button>
+    <button class="tab-item" data-tab="me">
+      <span class="tab-ico">🙂</span><span class="tab-label">我的</span>
+    </button>
+  </nav>
+</div>
+
+<!-- 添加/编辑弹窗 -->
+<div class="modal-mask" id="edit-modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="edit-title">添加物品</h3>
+      <button class="modal-close" id="edit-close">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="field">
+        <span>物品名称</span>
+        <input type="text" id="f-name" placeholder="例如：荣耀500pro" maxlength="30" />
+      </label>
+      <label class="field">
+        <span>购买价格（元）</span>
+        <input type="number" id="f-price" placeholder="0.00" min="0" step="0.01" inputmode="decimal" />
+      </label>
+      <label class="field">
+        <span>购买日期</span>
+        <input type="date" id="f-date" />
+      </label>
+      <div class="field">
+        <span>分类</span>
+        <div class="cat-grid" id="cat-grid"></div>
+      </div>
+      <div class="field">
+        <span>图标</span>
+        <div class="icon-grid" id="icon-grid"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="edit-cancel">取消</button>
+      <button class="btn primary" id="edit-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 筛选弹窗 -->
+<div class="modal-mask" id="filter-modal" hidden>
+  <div class="modal small">
+    <div class="modal-head"><h3>筛选分类</h3><button class="modal-close" id="filter-close">✕</button></div>
+    <div class="modal-body" id="filter-options"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="filter-reset">全部</button>
+      <button class="btn primary" id="filter-confirm">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 排序弹窗 -->
+<div class="modal-mask" id="sort-modal" hidden>
+  <div class="modal small">
+    <div class="modal-head"><h3>排序方式</h3><button class="modal-close" id="sort-close">✕</button></div>
+    <div class="modal-body" id="sort-options"></div>
+  </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="modal-mask" id="confirm-modal" hidden>
+  <div class="modal small">
+    <div class="modal-head"><h3 id="confirm-title">提示</h3></div>
+    <div class="modal-body"><p id="confirm-text" class="confirm-text"></p></div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="confirm-cancel">取消</button>
+      <button class="btn danger" id="confirm-ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 轻提示 -->
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
