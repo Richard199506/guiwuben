@@ -1,9 +1,9 @@
-/* ============ 归物本 H5 ============ */
+/* ============ 归物本 H5（彩色图标版） ============ */
 const STORE_KEY = 'guiwuben_items_v1';
 const PREF_KEY = 'guiwuben_pref_v1';
-const FALLBACK_ICON = 'package';
+const FALLBACK_EMOJI = '📦';
 
-// 分类来自 icons.js（ICON_CATS / ICON_PATHS）
+// 分类 / 图标来自 icons.js（ICON_CATS：items 为 [名称, emoji, 文件名]）
 const CATS = ICON_CATS.map(c => ({ id: c.id, name: c.name }));
 const SORTS = [
   { id: 'date_desc', name: '最近购买优先' },
@@ -14,31 +14,52 @@ const SORTS = [
   { id: 'daily_desc',name: '日均成本高到低' },
 ];
 
+// emoji -> 文件名；中文名 -> emoji（用于旧数据精确迁移）
+const EMOJI_FILE = {};
+const NAME_EMOJI = {};
+ICON_CATS.forEach(c => c.items.forEach(([n, e, f]) => {
+  EMOJI_FILE[e] = f;
+  NAME_EMOJI[n] = e;
+}));
+
 let items = loadItems();
 let pref = loadPref();          // {filter, sort, hideMoney}
 let editingId = null;
 let formCat = 'digital';
-let formIcon = 'smartphone';
+let formIcon = '📱';
 let pickerCat = 'all';
 let pickerQuery = '';
 
 /* ---------- 图标工具 ---------- */
-function iconSvg(key, cls) {
-  const inner = ICON_PATHS[key] || ICON_PATHS[FALLBACK_ICON];
-  return `<svg viewBox="0 0 24 24" class="item-svg ${cls || ''}" fill="none" stroke="currentColor"
-    stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+function emojiToFile(e) {
+  return [...e].filter(ch => ch.codePointAt(0) !== 0xFE0F)
+    .map(ch => ch.codePointAt(0).toString(16)).join('-');
+}
+function fileOf(e) {
+  return EMOJI_FILE[e] || emojiToFile(e);
+}
+function emojiImg(e, cls) {
+  const f = fileOf(e || FALLBACK_EMOJI);
+  return `<img class="emoji-img ${cls || ''}" src="assets/emoji/${f}.svg"
+    alt="" loading="lazy" draggable="false" />`;
 }
 function defaultIconOfCat(cat) {
   const c = ICON_CATS.find(x => x.id === cat);
-  return c && c.items.length ? c.items[0][1] : FALLBACK_ICON;
+  return c && c.items.length ? c.items[0][1] : FALLBACK_EMOJI;
 }
 function normalizeCat(cat) {
   if (ICON_CATS.some(c => c.id === cat)) return cat;
   if (cat === 'furniture') return 'life';   // 旧版家具并入生活
   return 'other';
 }
-function normalizeIcon(icon, cat) {
-  return ICON_PATHS[icon] ? icon : defaultIconOfCat(cat);
+function normalizeIcon(icon, cat, name) {
+  if (name && NAME_EMOJI[name]) return NAME_EMOJI[name];   // 旧数据按中文名精确匹配
+  if (icon && EMOJI_FILE[icon]) return icon;               // 新数据本身就是 emoji
+  return defaultIconOfCat(cat);
+}
+function iconBelongsTo(emoji, catId) {
+  const c = ICON_CATS.find(x => x.id === catId);
+  return c ? c.items.some(([, e]) => e === emoji) : false;
 }
 
 /* ---------- 存储 ---------- */
@@ -47,13 +68,12 @@ function loadItems() {
     const raw = localStorage.getItem(STORE_KEY);
     const arr = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(arr)) return [];
-    // 归一化旧数据（分类 / 图标）
     return arr.map(i => {
       const cat = normalizeCat(i.cat);
       return {
         id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
         name: i.name, price: Number(i.price) || 0, date: i.date,
-        cat, icon: normalizeIcon(i.icon, cat),
+        cat, icon: normalizeIcon(i.icon, cat, i.name),
       };
     });
   } catch (e) { return []; }
@@ -142,7 +162,7 @@ function itemCard(it) {
         <svg viewBox="0 0 24 24" class="mini-ico"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
       </button>
     </div>
-    <div class="item-ico">${iconSvg(it.icon)}</div>
+    <div class="item-ico">${emojiImg(it.icon)}</div>
     <div class="item-main">
       <div class="item-name">${escapeHtml(it.name)}</div>
       <div class="item-meta">
@@ -178,7 +198,7 @@ function openEdit(id) {
     nameEl.value = ''; priceEl.value = '';
     const t = new Date();
     dateEl.value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
-    formCat = 'digital'; formIcon = 'smartphone';
+    formCat = 'digital'; formIcon = '📱';
   }
   buildCatGrid(); updateTrigger();
   editModal.hidden = false;
@@ -194,20 +214,14 @@ function buildCatGrid() {
     b.textContent = c.name;
     b.onclick = () => {
       formCat = c.id;
-      if (!ICON_PATHS[formIcon] || iconBelongsTo(formIcon, c.id) === false) {
-        formIcon = defaultIconOfCat(c.id);
-      }
+      if (!iconBelongsTo(formIcon, c.id)) formIcon = defaultIconOfCat(c.id);
       buildCatGrid(); updateTrigger();
     };
     g.appendChild(b);
   });
 }
-function iconBelongsTo(icon, catId) {
-  const c = ICON_CATS.find(x => x.id === catId);
-  return c ? c.items.some(([, i]) => i === icon) : false;
-}
 function updateTrigger() {
-  document.getElementById('ipt-ico').innerHTML = iconSvg(formIcon);
+  document.getElementById('ipt-ico').innerHTML = emojiImg(formIcon);
 }
 
 /* ---------- 图标选择弹层 ---------- */
@@ -232,29 +246,36 @@ function renderIconTabs() {
     g.appendChild(b);
   });
 }
+// 扁平收集当前要展示的物品 {n,e,cat}
+function collectPickerRows() {
+  const q = pickerQuery.trim();
+  const rows = [];
+  ICON_CATS.forEach(c => c.items.forEach(([n, e]) => {
+    if (q) {
+      if (n.includes(q)) rows.push({ n, e, cat: c.id });
+    } else if (pickerCat === 'all' || pickerCat === c.id) {
+      rows.push({ n, e, cat: c.id });
+    }
+  }));
+  return rows;
+}
 function renderIconGrid() {
   const g = document.getElementById('icon-pick-grid');
   const noRes = document.getElementById('icon-no-result');
-  const q = pickerQuery.trim();
-  let rows = [];
-  if (q) {
-    ICON_CATS.forEach(c => c.items.forEach(([n, i]) => {
-      if (n.includes(q)) rows.push([n, i]);
-    }));
-  } else {
-    const c = ICON_CATS.find(x => x.id === pickerCat);
-    if (c) rows = c.items.slice();
-  }
+  const rows = collectPickerRows();
   g.innerHTML = '';
   noRes.hidden = rows.length !== 0;
-  rows.forEach(([n, i]) => {
+  rows.forEach(({ n, e, cat }) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'pick-cell' + (i === formIcon ? ' sel' : '');
-    b.innerHTML = `<span class="pick-ico">${iconSvg(i)}</span><span class="pick-name">${n}</span>`;
+    b.className = 'pick-cell' + (e === formIcon ? ' sel' : '');
+    b.innerHTML = `<span class="pick-ico">${emojiImg(e)}</span><span class="pick-name">${n}</span>`;
     b.onclick = () => {
-      formIcon = i;
-      updateTrigger();
+      formIcon = e;
+      formCat = cat;
+      const nameEl = document.getElementById('f-name');
+      if (!nameEl.value.trim()) nameEl.value = n;   // 自动带出名称
+      buildCatGrid(); updateTrigger();
       iconModal.hidden = true;
     };
     g.appendChild(b);
@@ -356,7 +377,7 @@ function importData(file) {
           return {
             id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
             name: i.name, price: Number(i.price), date: i.date,
-            cat, icon: normalizeIcon(i.icon, cat),
+            cat, icon: normalizeIcon(i.icon, cat, i.name),
           };
         });
         saveItems(); render(); toast('导入成功');
@@ -435,9 +456,10 @@ document.querySelectorAll('.tab-item').forEach(btn => {
   m.addEventListener('click', e => { if (e.target === m) m.hidden = true; });
 });
 
-/* 空状态 / 我的头像注入 SVG */
-document.getElementById('empty-emoji').innerHTML = iconSvg('package', 'empty-svg');
-document.getElementById('me-avatar').innerHTML = iconSvg('user', 'avatar-svg');
-document.getElementById('me-avatar').classList.add('has-svg');
+/* 空状态 / 我的头像注入彩色图标 */
+document.getElementById('empty-emoji').innerHTML = emojiImg(FALLBACK_EMOJI, 'empty-img');
+const meAvatar = document.getElementById('me-avatar');
+meAvatar.innerHTML = emojiImg('😊', 'avatar-img');
+meAvatar.classList.add('has-svg');
 
 render();
