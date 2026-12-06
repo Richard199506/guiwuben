@@ -1,13 +1,10 @@
 /* ============ 归物本 H5 ============ */
 const STORE_KEY = 'guiwuben_items_v1';
 const PREF_KEY = 'guiwuben_pref_v1';
+const FALLBACK_ICON = 'package';
 
-const CATS = [
-  { id: 'digital',   name: '数码', icons: ['📱','💻','⌚','🎧','🔌','📷','🎮'] },
-  { id: 'furniture', name: '家具', icons: ['🛋️','🛏️','🪑','🚪','🗄️','🪟'] },
-  { id: 'appliance', name: '家电', icons: ['🤖','📺','🧊','🌀','☕','🍚'] },
-  { id: 'other',     name: '其他', icons: ['📦','🎒','👜','👟','📚','🧸'] },
-];
+// 分类来自 icons.js（ICON_CATS / ICON_PATHS）
+const CATS = ICON_CATS.map(c => ({ id: c.id, name: c.name }));
 const SORTS = [
   { id: 'date_desc', name: '最近购买优先' },
   { id: 'date_asc',  name: '最早购买优先' },
@@ -21,14 +18,44 @@ let items = loadItems();
 let pref = loadPref();          // {filter, sort, hideMoney}
 let editingId = null;
 let formCat = 'digital';
-let formIcon = CATS[0].icons[0];
+let formIcon = 'smartphone';
+let pickerCat = 'all';
+let pickerQuery = '';
+
+/* ---------- 图标工具 ---------- */
+function iconSvg(key, cls) {
+  const inner = ICON_PATHS[key] || ICON_PATHS[FALLBACK_ICON];
+  return `<svg viewBox="0 0 24 24" class="item-svg ${cls || ''}" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
+function defaultIconOfCat(cat) {
+  const c = ICON_CATS.find(x => x.id === cat);
+  return c && c.items.length ? c.items[0][1] : FALLBACK_ICON;
+}
+function normalizeCat(cat) {
+  if (ICON_CATS.some(c => c.id === cat)) return cat;
+  if (cat === 'furniture') return 'life';   // 旧版家具并入生活
+  return 'other';
+}
+function normalizeIcon(icon, cat) {
+  return ICON_PATHS[icon] ? icon : defaultIconOfCat(cat);
+}
 
 /* ---------- 存储 ---------- */
 function loadItems() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    // 归一化旧数据（分类 / 图标）
+    return arr.map(i => {
+      const cat = normalizeCat(i.cat);
+      return {
+        id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
+        name: i.name, price: Number(i.price) || 0, date: i.date,
+        cat, icon: normalizeIcon(i.icon, cat),
+      };
+    });
   } catch (e) { return []; }
 }
 function saveItems() { localStorage.setItem(STORE_KEY, JSON.stringify(items)); }
@@ -79,7 +106,6 @@ function visibleItems() {
 /* ---------- 渲染 ---------- */
 function render() {
   const list = visibleItems();
-  // 汇总（全部物品，不受筛选影响）
   const totalAssets = items.reduce((s, i) => s + Number(i.price || 0), 0);
   const totalDaily = items.reduce((s, i) => s + dailyCost(i), 0);
   document.getElementById('total-count').textContent = items.length;
@@ -87,12 +113,10 @@ function render() {
   document.getElementById('total-daily').textContent =
     maskMoney(fmtMoney(totalDaily)) + (pref.hideMoney ? '' : '/天');
 
-  // 我的页统计
   document.getElementById('me-count').textContent = items.length;
   document.getElementById('me-assets').textContent = maskMoney(fmtMoney(totalAssets));
   document.getElementById('me-daily').textContent = maskMoney(fmtMoney(totalDaily));
 
-  // 列表
   const wrap = document.getElementById('item-list');
   const empty = document.getElementById('empty-state');
   wrap.innerHTML = '';
@@ -111,10 +135,14 @@ function itemCard(it) {
   card.className = 'item-card cat-' + it.cat;
   card.innerHTML = `
     <div class="item-actions">
-      <button class="item-mini-btn" data-act="edit" title="编辑">✏</button>
-      <button class="item-mini-btn" data-act="del" title="删除">🗑</button>
+      <button class="item-mini-btn" data-act="edit" title="编辑">
+        <svg viewBox="0 0 24 24" class="mini-ico"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+      <button class="item-mini-btn" data-act="del" title="删除">
+        <svg viewBox="0 0 24 24" class="mini-ico"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
     </div>
-    <div class="item-ico">${it.icon || '📦'}</div>
+    <div class="item-ico">${iconSvg(it.icon)}</div>
     <div class="item-main">
       <div class="item-name">${escapeHtml(it.name)}</div>
       <div class="item-meta">
@@ -150,9 +178,9 @@ function openEdit(id) {
     nameEl.value = ''; priceEl.value = '';
     const t = new Date();
     dateEl.value = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
-    formCat = 'digital'; formIcon = CATS[0].icons[0];
+    formCat = 'digital'; formIcon = 'smartphone';
   }
-  buildCatGrid(); buildIconGrid();
+  buildCatGrid(); updateTrigger();
   editModal.hidden = false;
 }
 function closeEdit() { editModal.hidden = true; editingId = null; }
@@ -164,19 +192,71 @@ function buildCatGrid() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'cat-opt' + (c.id === formCat ? ' sel' : '');
     b.textContent = c.name;
-    b.onclick = () => { formCat = c.id; formIcon = c.icons[0]; buildCatGrid(); buildIconGrid(); };
+    b.onclick = () => {
+      formCat = c.id;
+      if (!ICON_PATHS[formIcon] || iconBelongsTo(formIcon, c.id) === false) {
+        formIcon = defaultIconOfCat(c.id);
+      }
+      buildCatGrid(); updateTrigger();
+    };
     g.appendChild(b);
   });
 }
-function buildIconGrid() {
-  const g = document.getElementById('icon-grid');
+function iconBelongsTo(icon, catId) {
+  const c = ICON_CATS.find(x => x.id === catId);
+  return c ? c.items.some(([, i]) => i === icon) : false;
+}
+function updateTrigger() {
+  document.getElementById('ipt-ico').innerHTML = iconSvg(formIcon);
+}
+
+/* ---------- 图标选择弹层 ---------- */
+const iconModal = document.getElementById('icon-modal');
+function openIconPicker() {
+  pickerCat = formCat;
+  pickerQuery = '';
+  document.getElementById('icon-search').value = '';
+  renderIconTabs(); renderIconGrid();
+  iconModal.hidden = false;
+}
+function renderIconTabs() {
+  const g = document.getElementById('icon-cat-tabs');
   g.innerHTML = '';
-  const cat = CATS.find(c => c.id === formCat);
-  cat.icons.forEach(ic => {
+  const tabs = [{ id: 'all', name: '全部' }, ...CATS];
+  tabs.forEach(c => {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'icon-opt' + (ic === formIcon ? ' sel' : '');
-    b.textContent = ic;
-    b.onclick = () => { formIcon = ic; buildIconGrid(); };
+    b.type = 'button';
+    b.className = 'ict-tab' + (c.id === pickerCat ? ' sel' : '');
+    b.textContent = c.name;
+    b.onclick = () => { pickerCat = c.id; renderIconTabs(); renderIconGrid(); };
+    g.appendChild(b);
+  });
+}
+function renderIconGrid() {
+  const g = document.getElementById('icon-pick-grid');
+  const noRes = document.getElementById('icon-no-result');
+  const q = pickerQuery.trim();
+  let rows = [];
+  if (q) {
+    ICON_CATS.forEach(c => c.items.forEach(([n, i]) => {
+      if (n.includes(q)) rows.push([n, i]);
+    }));
+  } else {
+    const c = ICON_CATS.find(x => x.id === pickerCat);
+    if (c) rows = c.items.slice();
+  }
+  g.innerHTML = '';
+  noRes.hidden = rows.length !== 0;
+  rows.forEach(([n, i]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pick-cell' + (i === formIcon ? ' sel' : '');
+    b.innerHTML = `<span class="pick-ico">${iconSvg(i)}</span><span class="pick-name">${n}</span>`;
+    b.onclick = () => {
+      formIcon = i;
+      updateTrigger();
+      iconModal.hidden = true;
+    };
     g.appendChild(b);
   });
 }
@@ -269,14 +349,16 @@ function importData(file) {
       const data = JSON.parse(reader.result);
       const arr = Array.isArray(data) ? data : data.items;
       if (!Array.isArray(arr)) throw new Error('格式不正确');
-      const valid = arr.filter(i => i && i.name && typeof i.price === 'number');
+      const valid = arr.filter(i => i && i.name && typeof Number(i.price) === 'number');
       confirmBox('恢复备份', `备份中有 ${valid.length} 件物品，将覆盖当前数据，确定导入？`, () => {
-        items = valid.map(i => ({
-          id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
-          name: i.name, price: i.price, date: i.date,
-          cat: CATS.some(c => c.id === i.cat) ? i.cat : 'other',
-          icon: i.icon || '📦',
-        }));
+        items = valid.map(i => {
+          const cat = normalizeCat(i.cat);
+          return {
+            id: i.id || 'it_' + Math.random().toString(36).slice(2, 10),
+            name: i.name, price: Number(i.price), date: i.date,
+            cat, icon: normalizeIcon(i.icon, cat),
+          };
+        });
         saveItems(); render(); toast('导入成功');
       });
     } catch (e) { toast('文件格式不正确'); }
@@ -298,14 +380,20 @@ document.getElementById('add-fab').onclick = () => openEdit(null);
 document.getElementById('edit-close').onclick = closeEdit;
 document.getElementById('edit-cancel').onclick = closeEdit;
 document.getElementById('edit-save').onclick = saveEdit;
+document.getElementById('icon-pick-trigger').onclick = openIconPicker;
+document.getElementById('icon-modal-close').onclick = () => { iconModal.hidden = true; };
+document.getElementById('icon-search').addEventListener('input', e => {
+  pickerQuery = e.target.value;
+  renderIconGrid();
+});
 document.getElementById('filter-btn').onclick = openFilter;
 document.getElementById('sort-btn').onclick = openSort;
-document.getElementById('filter-close').onclick = () => filterModal.hidden = true;
-document.getElementById('sort-close').onclick = () => sortModal.hidden = true;
+document.getElementById('filter-close').onclick = () => { filterModal.hidden = true; };
+document.getElementById('sort-close').onclick = () => { sortModal.hidden = true; };
 document.getElementById('filter-reset').onclick = () => {
   pref.filter = 'all'; savePref(); render(); filterModal.hidden = true;
 };
-document.getElementById('filter-confirm').onclick = () => filterModal.hidden = true;
+document.getElementById('filter-confirm').onclick = () => { filterModal.hidden = true; };
 document.getElementById('confirm-cancel').onclick = () => { confirmModal.hidden = true; confirmCb = null; };
 document.getElementById('confirm-ok').onclick = () => {
   confirmModal.hidden = true;
@@ -346,5 +434,10 @@ document.querySelectorAll('.tab-item').forEach(btn => {
 [editModal, filterModal, sortModal, confirmModal].forEach(m => {
   m.addEventListener('click', e => { if (e.target === m) m.hidden = true; });
 });
+
+/* 空状态 / 我的头像注入 SVG */
+document.getElementById('empty-emoji').innerHTML = iconSvg('package', 'empty-svg');
+document.getElementById('me-avatar').innerHTML = iconSvg('user', 'avatar-svg');
+document.getElementById('me-avatar').classList.add('has-svg');
 
 render();
